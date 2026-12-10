@@ -1,0 +1,56 @@
+{
+  "name": "@restorehub/cli",
+  "version": "1.0.0",
+  "description": "Command line for the Restore Hub API: servers, members, backups, widget, webhooks, API keys and audit log.",
+  "license": "MIT",
+  "author": "Restore Hub <support@restorehub.net>",
+  "type": "module",
+  "bin": {
+    "restorehub": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "sdk:local": "npm pack ../restorehub-sdk --pack-destination vendor && npm install --no-save ./vendor/restorehub-sdk-1.0.0.tgz",
+    "prepublishOnly": "npm run build"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/restorehub-dev/restorehub-cli.git"
+  },
+  "homepage": "https://github.com/restorehub-dev/restorehub-cli#readme",
+  "bugs": "https://github.com/restorehub-dev/restorehub-cli/issues",
+  "keywords": [
+    "restorehub",
+    "discord",
+    "cli",
+    "verification",
+    "backup"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@restorehub/sdk": "^1.0.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@types/node": "^22.10.0",
+    "eslint": "^9.17.0",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.18.0",
+    "vitest": "^2.1.8"
+  }
+}
