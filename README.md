@@ -52,9 +52,14 @@ restorehub backups list <serverId>
 restorehub backups create <serverId> --name pre-migration
 restorehub backups restore <serverId> <backupId>       # asks first; --data '{"channels":true}' for options
 
+restorehub pulls list <serverId> [--source widget] [--limit 50] [--cursor C] [--all]
+
 restorehub widget get <serverId>
 restorehub widget set <serverId> --data '{"buttonText":"Join"}' --dry-run   # show the diff only
 restorehub widget set <serverId> --data @widget.json                         # diff, confirm, save
+restorehub widget membership <discordUserId> --server <id|slug> --guild <guildId> [--roles R1,R2] [--match all|any]
+                                                       # live check; exit 0 when matched, 1 otherwise
+restorehub widget verify-token <jwt> [--server <serverId>]   # no API key needed; exit 1 if the token is for another server
 
 restorehub webhooks secret rotate <serverId>           # asks first, prints the new secret once
 restorehub webhook verify --secret "$SECRET" --signature "t=...,v1=..." --body-file body.json
@@ -102,8 +107,8 @@ npm run lint && npm run typecheck && npm test && npm run build
 node dist/cli.js --help
 ```
 
-(a `npm pack` of the SDK repo). Refresh it with `npm run sdk:local`. Once the SDK is published, run
-`npm install @restorehub/sdk@^1.0.0`, delete `vendor/` and commit the new lockfile.
+Tests run against the sibling SDK checkout: `devDependencies` maps `@restorehub/sdk` to `file:../restorehub-sdk`
+(build it first), while the published dependency stays `^1.1.0`.
 
 ## License
 

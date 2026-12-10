@@ -198,3 +198,46 @@ describe("errors", () => {
     expect(await run(["nope"], io().io)).toBe(2);
   });
 });
+
+describe("widget membership / verify-token, pulls", () => {
+  const U = "123456789012345678", G = "223456789012345678";
+
+  it("widget membership sends the check and exits by matched", async () => {
+    const t = io([{ body: { discordUserId: U, inGuild: true, roles: ["1"], matched: true, needsReconsent: false } }]);
+    expect(await run(["widget", "membership", U, "--server", "my-slug", "--guild", G, "--roles", "1,2", "--match", "all", "--json"], t.io)).toBe(0);
+    expect(calls[0]!.url.pathname).toBe("/api/v1/widget/membership");
+    expect(calls[0]!.url.searchParams.get("serverId")).toBe("my-slug");
+    expect(calls[0]!.body).toEqual({ discordUserId: U, guildId: G, roleIds: ["1", "2"], match: "all" });
+    const t2 = io([{ body: { discordUserId: U, inGuild: null, matched: null, needsReconsent: true, reconsentUrl: "https://x" } }]);
+    expect(await run(["widget", "membership", U, "--server", "s", "--guild", G], t2.io)).toBe(1);
+    expect(t2.err.join("\n")).toMatch(/re-consent: https:\/\/x/);
+  });
+
+  it("widget membership validates flags", async () => {
+    expect(await run(["widget", "membership", U, "--guild", G], io().io)).toBe(2);
+    expect(await run(["widget", "membership", U, "--server", "s", "--guild", G, "--match", "some"], io().io)).toBe(2);
+  });
+
+  it("widget verify-token works without an API key and checks --server", async () => {
+    const reply = { body: { valid: true, serverId: "srv1", user: { id: U } } };
+    const t = io([reply], { env: { RESTOREHUB_API_KEY: undefined } });
+    expect(await run(["widget", "verify-token", "jwt.x.y", "--server", "srv1", "--json"], t.io)).toBe(0);
+    expect(calls[0]!.url.pathname).toBe("/api/v1/widget/verify-token");
+    expect(calls[0]!.body).toEqual({ token: "jwt.x.y" });
+    const t2 = io([{ ...reply }], { env: { RESTOREHUB_API_KEY: undefined } });
+    expect(await run(["widget", "verify-token", "jwt.x.y", "--server", "other"], t2.io)).toBe(1);
+  });
+
+  it("pulls list passes source/cursor and --all walks cursors", async () => {
+    const t = io([{ body: { items: [{ id: "p1" }], nextCursor: "c1" } }]);
+    expect(await run(["pulls", "list", "srv1", "--source", "widget", "--cursor", "c0", "--json"], t.io)).toBe(0);
+    expect(calls[0]!.url.pathname).toBe("/api/v1/servers/srv1/pulls");
+    expect(calls[0]!.url.searchParams.get("source")).toBe("widget");
+    expect(calls[0]!.url.searchParams.get("cursor")).toBe("c0");
+    const t2 = io([{ body: { items: [{ id: "p1" }], nextCursor: "c1" } }, { body: { items: [{ id: "p2" }], nextCursor: null } }]);
+    expect(await run(["pulls", "list", "srv1", "--all", "--json"], t2.io)).toBe(0);
+    expect(JSON.parse(t2.out[0]!).map((p: any) => p.id)).toEqual(["p1", "p2"]);
+    expect(calls[1]!.url.searchParams.get("cursor")).toBe("c1");
+    expect(await run(["pulls", "list", "srv1", "--source", "bot"], io().io)).toBe(2);
+  });
+});

@@ -5,7 +5,7 @@ import { RestoreHub, APIError, PlanError, verifyWebhook, RestoreHubError } from 
 import { clearConfig, readConfig, writeConfig, configPath } from "./config.js";
 import { render, renderDiff } from "./output.js";
 
-export const VERSION = "1.0.0";
+export const VERSION = "1.1.0";
 
 export interface IO {
   stdout: (s: string) => void;
@@ -57,9 +57,14 @@ Backups
   backups list <serverId>
   backups create <serverId> [--name NAME]
   backups restore <serverId> <backupId>  Overwrites the live server (asks first)
+  pulls list <serverId> [--source widget] [--limit N] [--cursor C] [--all]
 
 Widget & webhooks
   widget get <serverId>
+  widget membership <discordUserId> --server <id|slug> --guild G [--roles R1,R2] [--match all|any]
+                                         Live guild/role check; exit 1 when not matched
+  widget verify-token <jwt> [--server <serverId>]
+                                         Check a widget JWT (no API key needed)
   widget set <serverId> --data JSON|@file [--dry-run]
                                          Shows the diff, asks, then saves. --dry-run stops after the diff
   webhooks secret rotate <serverId>      New signing secret, shown once (asks first)
@@ -93,7 +98,8 @@ const OPTIONS = {
   actor: { type: "string" }, action: { type: "string" }, search: { type: "string" }, server: { type: "string" },
   data: { type: "string", short: "d" }, "dry-run": { type: "boolean" }, query: { type: "string", short: "q", multiple: true },
   secret: { type: "string" }, signature: { type: "string" }, "body-file": { type: "string" }, tolerance: { type: "string" },
-  "skip-verify": { type: "boolean" },
+  "skip-verify": { type: "boolean" }, guild: { type: "string" }, roles: { type: "string" }, match: { type: "string" },
+  source: { type: "string" },
 } as const;
 
 type Flags = ReturnType<typeof parse>["values"];
@@ -162,10 +168,10 @@ async function confirm(io: IO, flags: Flags, what: string): Promise<boolean> {
   return false;
 }
 
-function client(flags: Flags, io: IO): RestoreHub {
+function client(flags: Flags, io: IO, keyOptional = false): RestoreHub {
   const cfg = readConfig(io.env);
   const apiKey = flags["api-key"] ?? io.env.RESTOREHUB_API_KEY ?? cfg.apiKey;
-  if (!apiKey) throw new UsageError('not logged in. Run "restorehub login" or set RESTOREHUB_API_KEY.');
+  if (!apiKey && !keyOptional) throw new UsageError('not logged in. Run "restorehub login" or set RESTOREHUB_API_KEY.');
   return new RestoreHub({ apiKey, baseUrl: flags["base-url"] ?? io.env.RESTOREHUB_BASE_URL ?? cfg.baseUrl, fetch: io.fetch });
 }
 
@@ -247,10 +253,31 @@ async function dispatch(pos: string[], flags: Flags, io: IO): Promise<number> {
     }
 
     case "widget": {
+      if (sub === "verify-token") {
+        const res: any = await client(flags, io, true).widget.verifyToken({}, { token: need(pos, 2, "jwt") });
+        if (flags.server && res?.serverId !== flags.server) {
+          io.stderr(`error: token is for server ${res?.serverId}, not ${flags.server}`);
+          return 1;
+        }
+        await output(io, flags, res);
+        return 0;
+      }
+      if (sub === "membership") {
+        const discordUserId = need(pos, 2, "discordUserId");
+        if (!flags.server || !flags.guild) throw new UsageError("widget membership needs --server and --guild");
+        if (flags.match && flags.match !== "all" && flags.match !== "any") throw new UsageError("--match must be all or any");
+        const roleIds = flags.roles?.split(",").map((r) => r.trim()).filter(Boolean);
+        const body = { discordUserId, guildId: flags.guild, ...(roleIds?.length ? { roleIds } : {}), ...(flags.match ? { match: flags.match } : {}) };
+        // shortcut: the membership body is strict and has no server field, so --server rides along as a query param.
+        const res: any = await client(flags, io).widget.checkMembership({}, body as never, { query: { serverId: flags.server } });
+        await output(io, flags, res);
+        if (res?.needsReconsent && !flags.json) io.stderr(`Member must re-consent: ${res.reconsentUrl ?? ""}`);
+        return res?.matched === true ? 0 : 1;
+      }
       const rh = client(flags, io);
       const id = need(pos, 2, "serverId");
       if (sub === "get") { await output(io, flags, await rh.widget.getConfig({ id })); return 0; }
-      if (sub !== "set") throw new UsageError("usage: widget get|set");
+      if (sub !== "set") throw new UsageError("usage: widget get|set|membership|verify-token");
       const patch = readData(flags.data) as Record<string, unknown> | undefined;
       if (!patch || typeof patch !== "object") throw new UsageError("widget set needs --data JSON|@file");
       // The API requires these on every PUT and clears the two URLs when omitted, so carry current values over.
@@ -265,6 +292,15 @@ async function dispatch(pos: string[], flags: Flags, io: IO): Promise<number> {
       if (changes && !Object.keys(changes).length) return 0;
       if (!(await confirm(io, flags, "Apply these widget changes?"))) return 1;
       await output(io, flags, await rh.widget.updateConfig({ id }, body));
+      return 0;
+    }
+
+    case "pulls": {
+      if (sub !== "list") throw new UsageError("usage: pulls list <serverId>");
+      const rh = client(flags, io);
+      if (flags.source && flags.source !== "widget") throw new UsageError("--source only accepts widget");
+      const params = { id: need(pos, 2, "serverId"), source: flags.source as "widget" | undefined, limit: paging.limit, cursor: flags.cursor };
+      await output(io, flags, flags.all ? await collect(rh.members.listPullsAll(params)) : await rh.members.listPulls(params), ["id", "discordUserId", "source", "result", "reason", "createdAt"]);
       return 0;
     }
 
