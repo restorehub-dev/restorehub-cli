@@ -102,7 +102,6 @@ npm run lint && npm run typecheck && npm test && npm run build
 node dist/cli.js --help
 ```
 
-Until `@restorehub/sdk` 1.0.0 is on npm, the lockfile resolves it to `vendor/restorehub-sdk-1.0.0.tgz`
 (a `npm pack` of the SDK repo). Refresh it with `npm run sdk:local`. Once the SDK is published, run
 `npm install @restorehub/sdk@^1.0.0`, delete `vendor/` and commit the new lockfile.
 
